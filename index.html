@@ -1,0 +1,489 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>عدّادات البولو</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.png">
+<meta name="theme-color" content="#070b10">
+<style>
+:root{color-scheme:dark;--bg:#070b10;--card:#111923;--fg:#f2f6fa;--dim:#8494a6;--red:#ff4d5e;--accent:#2fd3b5;--track:#22303f}
+:root.day{color-scheme:light;--bg:#e9eef2;--card:#fff;--fg:#0b1218;--dim:#4a5968;--red:#c8102e;--accent:#0a8f79;--track:#d5dde4}
+.day #lims .on,.day #go{color:#fff}
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:460px;padding:10px;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,sans-serif}
+.card,.hero,details{background:var(--card);border-radius:22px;padding:12px;margin-bottom:10px}
+.hero{text-align:center;border:2px solid transparent}
+.hero:has(#alert:not(:empty)){border-color:var(--red);box-shadow:0 0 24px #ff4d5e66}
+.row{display:flex;align-items:center;justify-content:space-around;direction:ltr}
+#dspd{font-size:7.5rem;font-weight:800;line-height:1;font-variant-numeric:tabular-nums}
+#dgear{font-size:3.2rem;font-weight:800;min-width:92px;padding:6px 10px;border-radius:20px;background:var(--track);color:var(--accent)}
+.dim,#verdict,#st{color:var(--dim);font-size:.85rem}
+#alert{color:var(--red);font-weight:800;font-size:1.3rem}
+#st{text-align:center;margin:4px 0}
+#lims{display:flex;gap:5px;margin-top:8px}
+button{font:inherit;width:100%;min-height:48px;border:0;border-radius:14px;background:var(--track);color:var(--fg);font-weight:700}
+#lims button{padding:0;font-size:.95rem}
+#lims .on{background:var(--accent);color:#04120f}
+#theme{margin-top:8px}
+#go{background:var(--accent);color:#04120f;font-size:1.2rem;min-height:58px}
+.btns{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+button:disabled{opacity:.45}
+#g{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;direction:ltr;text-align:center}
+#g svg:nth-child(2){display:none}
+svg{width:100%}
+summary{font-weight:700;cursor:pointer;min-height:32px}
+table{width:100%;border-collapse:collapse;margin-top:8px;font-size:.9rem;font-variant-numeric:tabular-nums}
+td{border-bottom:1px solid var(--track);padding:6px 2px}
+td+td{direction:ltr;text-align:left;font-weight:700}
+pre{color:var(--fg);font:14px/1.7 system-ui;white-space:pre-wrap;direction:rtl}
+</style>
+</head>
+<body>
+<div class="hero">
+<div class="row"><div><div id="dspd">--</div><div class="dim">km/h</div></div><div id="dgear">–</div></div>
+<div id="verdict"></div>
+<div id="alert"></div>
+<div class="dim">حد السرعة</div><div id="lims"></div>
+</div>
+<div id="gear" hidden>N</div>
+<div class="card"><div id="g"></div></div>
+<button id="go">اتصال</button>
+<p id="st">شغّل المحرك ثم اضغط اتصال</p>
+<div class="btns"><button id="rec">بدء تسجيل الرحلة</button><button id="sum">ملخص الرحلة</button></div>
+<button id="save">حفظ ملف آخر تسجيل</button>
+<button id="theme"></button>
+<pre id="log"></pre>
+<details><summary>كل البيانات</summary><table id="t"></table></details>
+<script>
+// day / night colours: automatic by the hour, or fixed by the button
+let mode=0; try{mode=+localStorage.getItem('theme')||0}catch(e){}
+function paint(){
+  const h=new Date().getHours(), day=mode===1||(mode===0&&h>=7&&h<18);
+  document.documentElement.classList.toggle('day',day);
+  document.getElementById('theme').textContent='الألوان: '+['تلقائي','نهاري','ليلي'][mode];
+}
+document.getElementById('theme').onclick=()=>{mode=(mode+1)%3;try{localStorage.setItem('theme',mode)}catch(e){}paint()};
+paint(); setInterval(paint,60000);
+const $=i=>document.getElementById(i), sleep=m=>new Promise(r=>setTimeout(r,m));
+
+// gauges
+const G={rpm:['1/min × 1000',7,1],spd:['km/h',220,0],fuel:['L (خزان)',45,1],cons:['L/100km',25,1]};
+for(const [id,[u,max]] of Object.entries(G)) $('g').insertAdjacentHTML('beforeend',
+`<svg viewBox="0 0 120 105"><path d="M22 88A48 48 0 1 1 98 88" fill="none" stroke="var(--track)" stroke-width="9"/>
+<path id="a_${id}" d="M22 88A48 48 0 1 1 98 88" fill="none" stroke="var(--red)" stroke-width="9" pathLength="100" stroke-dasharray="0 100"/>
+<text id="v_${id}" x="60" y="66" text-anchor="middle" fill="var(--fg)" font-size="23" font-weight="700">--</text>
+<text id="u_${id}" x="60" y="84" text-anchor="middle" fill="var(--dim)" font-size="10">${u}</text>
+<text x="22" y="102" fill="var(--dim)" font-size="9" text-anchor="middle">0</text><text x="98" y="102" fill="var(--dim)" font-size="9" text-anchor="middle">${max}</text></svg>`);
+function gauge(id,v,txt){
+  const [,max,d]=G[id];
+  $('v_'+id).textContent=txt??(v==null?'--':v.toFixed(d));
+  $('a_'+id).setAttribute('stroke-dasharray',Math.max(0,Math.min(100,(v||0)/max*100))+' 100');
+}
+// table
+const rows={}, LAST={};
+function row(name,val,unit=''){
+  if(!rows[name]){const r=$('t').insertRow();r.insertCell().textContent=name;rows[name]=r.insertCell()}
+  rows[name].textContent=val+' '+unit;
+  LAST[unit?name+' ('+unit+')':name]=val;
+}
+// standard OBD-II (SAE J1979): pid:[name,unit,bytes,formula,decimals]
+const pct=a=>a*100/255, trim=a=>(a-128)*100/128, temp=a=>a-40;
+const P={
+'0C':['دوران المحرك','rpm',2,(a,b)=>(a*256+b)/4,0],'0D':['السرعة','km/h',1,a=>a,0],
+'0B':['ضغط السحب MAP','kPa',1,a=>a,0],'0F':['حرارة هواء السحب','°C',1,temp,0],
+'05':['حرارة ماء التبريد','°C',1,temp,0],'04':['حمل المحرك','%',1,pct,1],
+'11':['فتحة الخانق','%',1,pct,1],'06':['تصحيح الوقود القصير','%',1,trim,1],
+'07':['تصحيح الوقود الطويل','%',1,trim,1],'03':['حالة نظام الوقود','',2,a=>a,0],
+'0E':['توقيت الإشعال','°',1,a=>a/2-64,1],'10':['تدفق الهواء MAF','g/s',2,(a,b)=>(a*256+b)/100,2],
+'14':['حساس الأكسجين 1','V',2,a=>a/200,2],'15':['حساس الأكسجين 2','V',2,a=>a/200,2],
+'1F':['زمن التشغيل','s',2,(a,b)=>a*256+b,0],'21':['مسافة مع لمبة العطل','km',2,(a,b)=>a*256+b,0],
+'2F':['مستوى الوقود OBD','%',1,pct,1],'31':['مسافة منذ مسح الأعطال','km',2,(a,b)=>a*256+b,0],
+'33':['الضغط الجوي','kPa',1,a=>a,0],'42':['جهد الكمبيوتر','V',2,(a,b)=>(a*256+b)/1000,2],
+'43':['الحمل المطلق','%',2,(a,b)=>(a*256+b)*100/255,1],'44':['لامدا المطلوبة','λ',2,(a,b)=>(a*256+b)*2/65536,3],
+'45':['الخانق النسبي','%',1,pct,1],'46':['حرارة الجو','°C',1,temp,0],
+'49':['دواسة الوقود D','%',1,pct,1],'4A':['دواسة الوقود E','%',1,pct,1],'4C':['أمر الخانق','%',1,pct,1]};
+
+const ECU={C:['714','77E'],E:['7E0','7E8'],B:['713','77D'],G:['710','77A']};
+const DEFS=`C 229A الوقود المتبقي الدقيق|L|2|1|8
+C 2294 المدى المتبقي|km|2
+C 2299 متوسط استهلاك العدّاد|L/100km|2|1|10
+C 2244 أيام منذ تغيير الزيت|يوم|2
+C 2243 مسافة منذ تغيير الزيت|km|2|100
+C 2261 أيام متبقية للصيانة|يوم|2
+C 2260 مسافة متبقية للصيانة|km|2
+C 22A1 فترة الصيانة بالأيام|يوم|2
+C 22A0 فترة الصيانة بالمسافة|km|2|100
+C 22B8 عدّاد المسافة الدقيق|km|4|1|1000
+C 202F حرارة الزيت (العدّاد)|°C|1|1|1|-58
+C 220C الحرارة الخارجية|°C|1|1|2|-50
+C 2613 حرارة المقصورة|°C|2|1|10
+C 224B التآكل الحراري للزيت (غير متحقق)|km|2
+E 1010 عزم المحرك|Nm|2|1|10|0|1
+E 11BD حرارة زيت المحرك|°C|2|1|10|-273.1
+E 100D الغيار الحالي||1|1|1|0|1
+E F442 جهد وحدة المحرك|V|2|1|1000
+E 105A جهد البطارية|V|2|1|50
+E 101C حمل المولد|%|2|1|100|0|1
+E 113F معدل الوقود (المحرك)|L/h|2|1|100
+E 1519 وقود دورة القيادة|L|2|1|100
+E 14B4 مدخل مستوى الوقود|L|2|1|100
+E 105D موضع دواسة الفرامل|%|2|122.07|10000
+E 3804 موضع دواسة الوقود|%|2|1|100
+E 10D5 لامدا الفعلية|λ|2|12207|50000000|0|1
+E 1515 حرارة المحفز|°C|1|5|1|-50
+E 1135 ماء خروج المشع|°C|2|1|10|-273.1
+E 200A تأخير الإشعال أسطوانة 1|°|1|0.375|1|-48
+E 200B تأخير الإشعال أسطوانة 2|°|1|0.375|1|-48
+E 200C تأخير الإشعال أسطوانة 3|°|1|0.375|1|-48
+E 200D تأخير الإشعال أسطوانة 4|°|1|0.375|1|-48
+E 2904 مجموع أخطاء الاحتراق||2
+E 4056 دوران الرالنتي المطلوب|rpm|2
+E 1116 مروحة التبريد|%|2|1|100|0|1
+E 295A عداد المسافة (المحرك)|km|3
+B 1800 عجلة أمامية يسرى|km/h|2|1|10
+B 1801 عجلة أمامية يمنى|km/h|2|1|10
+B 1802 عجلة خلفية يسرى|km/h|2|1|10
+B 1803 عجلة خلفية يمنى|km/h|2|1|10
+B 1804 زاوية المقود|°|2|0.4375|1|0|1|10
+B 1816 ضغط الفرامل|bar|2|1|100|0|1|1
+G 2A07 بطارية: الجهد|V|2|1|1000|4
+G 2A0B بطارية: الحرارة|°C|1|1|1|-40
+G 2A0C بطارية: الشحن|%|1`.split('\n').map(l=>{const [n,unit,len,mul=1,div=1,add=0,sg=0,off=0]=l.slice(7).split('|');
+  return {e:l[0],id:l.slice(2,6),n,unit,len:+len,mul:+mul,div:+div,add:+add,sg:+sg,off:+off}});
+let ext=[];
+async function uds(x){
+  await target(...ECU[x.e]);
+  const d=data(await cmd('22'+x.id),'62'+x.id);
+  if(!d||d.length<x.off+x.len)return false;
+  let v=d.slice(x.off,x.off+x.len).reduce((a,b)=>a*256+b,0);
+  if(x.sg&&v>=256**x.len/2)v-=256**x.len;
+  v=v*x.mul/x.div+x.add; if(x.id==='220C')V.amb=v; row(x.n,+v.toFixed(3),x.unit);
+  if(x.id==='229A')fine=v;
+  return true;
+}
+let fine=null,writer,buf='',wake,head='';
+async function cmd(c,ms=1500){
+  buf='';
+  const done=new Promise(r=>{wake=r;setTimeout(r,ms)});
+  await writer.write(new TextEncoder().encode(c+'\r'));
+  await done; return buf;
+}
+// joins single and multi-frame replies, returns data after prefix
+function data(r,prefix){
+  const h=r.toUpperCase().split(/[\r\n>]+/).map(l=>l.replace(/^\s*[0-9A-F]:/,'').replace(/\s/g,''))
+    .filter(l=>l.length>3&&/^[0-9A-F]+$/.test(l)).join('');
+  const i=h.indexOf(prefix);
+  return i<0?null:(h.slice(i+prefix.length).match(/../g)||[]).map(x=>parseInt(x,16));
+}
+async function target(tx,rx){if(head!==tx){await cmd('ATSH'+tx);await cmd('ATCRA'+rx);head=tx}}
+
+const V={};
+async function pid(p){
+  await target('7E0','7E8');
+  const d=data(await cmd('01'+p),'41'+p), [n,u,len,f,dec]=P[p];
+  if(!d||d.length<len){delete V[p];return}
+  V[p]=f(...d); row(n,V[p].toFixed(dec),u);
+}
+let dist=0,used=0,start=null,tank=null,odoBase=null,last=0;
+async function cluster(){
+  await target('714','77E');
+  const f=data(await cmd('222206',3000),'622206');
+  if(f){ if(tank!==f[0]&&start===null)start=f[0]+used; tank=f[0]; row('حساس الخزان (العدّاد)',tank,'L') }
+  const o=data(await cmd('222203',3000),'622203');
+  if(o){const raw=o.reduce((s,b)=>s*256+b,0); row('عدّاد المسافة 2203 (بدقة 10 km)',o.length==2?raw*10:raw,'km'); odoC=o.length==2?raw*10:raw}
+  const x=ext.find(x=>x.id==='229A');if(x)await uds(x);
+}
+function fuel(){
+  const now=performance.now(), dt=last?Math.min((now-last)/1000,5):0; last=now;
+  const rpm=V['0C'], s=V['0D'], map=V['0B'], iat=V['0F'];
+  if(rpm!=null)gauge('rpm',rpm/1000);
+  if(s!=null){gauge('spd',s); dist+=s*dt/3600}
+  if(rpm!=null&&map!=null&&iat!=null){
+    // speed-density: 1.39 L engine, assumed volumetric efficiency 0.80
+    const air=map*1.39*(rpm/120)*0.80*28.97/(8.314*(iat+273.15));
+    const tr=1+((V['06']||0)+(V['07']||0))/100;
+    let lh=air*tr/(14.7*(V['44']||1))*3600/745*K;
+    if(V['03']===4&&s>0&&V['04']<25)lh=0; // deceleration fuel cut
+    used+=lh*dt/3600;
+    if(cal){cal.raw+=lh*dt/3600/K; cal.km+=(s||0)*dt/3600; if(++ticks%20===0)store()}
+    row('تدفق الوقود (محسوب)',lh.toFixed(2),'L/h');
+    $('u_cons').textContent=s>3?'L/100km':'L/h';
+    if(s>3){const c=lh*100/s; gauge('cons',c); row('الاستهلاك اللحظي (محسوب)',c.toFixed(1),'L/100km')}
+    else{gauge('cons',lh)}
+    if(dist>0.2)row('متوسط الاستهلاك (محسوب)',(used*100/dist).toFixed(1),'L/100km');
+  }
+  if(fine!==null&&tank!==null&&Math.abs(fine-tank)<=3)gauge('fuel',fine);
+  else if(start!==null)gauge('fuel',start-used);
+  row('مسافة هذه الرحلة',dist.toFixed(2),'km');
+  row('الوقود المصروف (محسوب)',used.toFixed(2),'L');
+  if(start!==null)row('الخزان المقدّر',(start-used).toFixed(2),'L');
+  if(odoBase!==null)row('المسافة الإجمالية',(odoBase+dist).toFixed(1),'km');
+}
+// keep the screen on
+let lock=null;
+async function awake(){try{if(navigator.wakeLock&&document.visibilityState==='visible')lock=await navigator.wakeLock.request('screen')}catch(e){}}
+document.addEventListener('visibilitychange',awake); document.addEventListener('click',()=>{if(!lock||lock.released)awake()}); awake();
+// trip recording: one line per second, kept in localStorage until the next recording
+let log_=[],recording=false,lastRec=0;
+try{log_=JSON.parse(localStorage.getItem('trajet')||'[]')}catch(e){}
+function keep(){try{localStorage.setItem('trajet',JSON.stringify(log_))}catch(e){$('st').textContent='ذاكرة التسجيل ممتلئة، احفظ الملف الآن'}}
+// one line per kilometre
+let seg=null,events=new Set();
+const newSeg=()=>({km:0,fuel:0,ms:0,maxV:0,maxR:0,d:dist,u:used,t:Date.now()});
+function record(){
+  if(!recording)return; seg??=newSeg();
+  const now=Date.now(), dd=Math.max(0,dist-seg.d);
+  seg.km+=dd; seg.fuel+=Math.max(0,used-seg.u); seg.ms+=now-seg.t; seg.d=dist; seg.u=used; seg.t=now;
+  seg.maxV=Math.max(seg.maxV,V['0D']||0); seg.maxR=Math.max(seg.maxR,V.r5||0);
+  if(seg.km<1)return;
+  log_.push({time:new Date().toLocaleString('sv'),'كيلومتر':log_.length+1,'المدة (s)':Math.round(seg.ms/1000),
+    'متوسط السرعة (km/h)':(seg.km*3600000/seg.ms).toFixed(1),'أقصى سرعة (km/h)':Math.round(seg.maxV),'أقصى دوران (rpm)':Math.round(seg.maxR),
+    'وقود (L)':seg.fuel.toFixed(3),'L/100km':(seg.fuel*100/seg.km).toFixed(1),'الخزان المقدّر (L)':start===null?'':(start-used).toFixed(2),
+    'المسافة الإجمالية (km)':odoBase===null?'':(odoBase+dist).toFixed(1),'حرارة الماء (°C)':V.cool??'','الجهد (V)':V.volt??'','التنبيهات':[...events].join(' / ')});
+  keep(); events=new Set(); seg=newSeg(); $('rec').textContent='إيقاف التسجيل وحفظه ('+log_.length+' km)';
+}
+// driving alerts
+let limit=0,lowVolt=0; const last_={};
+try{limit=+localStorage.getItem('limit')||0}catch(e){}
+function drawLimits(){
+  $('lims').innerHTML=[0,60,80,90,100,120].map(x=>'<button data-v="'+x+'" class="'+(x===limit?'on':'')+'">'+(x||'بدون')+'</button>').join('');
+}
+drawLimits();
+$('lims').onclick=e=>{const v=e.target.dataset.v; if(v===undefined)return; limit=+v; drawLimits(); try{localStorage.setItem('limit',limit)}catch(x){}};
+// rest break, harsh driving, long idle and trip summary
+const trip={km:0,fuel:0,move:0,idle:0,maxV:0,hardA:0,hardB:0};
+let hist=[],harsh=null,drive=0,stopMs=0,idleFrom=0,tick=0,pd=0,pu=0;
+function motion(v){
+  const t=Date.now(); hist=hist.filter(h=>t-h.t<2500);
+  const old=hist.find(h=>t-h.t>=700); hist.push({t,v});
+  if(!old||(harsh&&t<harsh.until))return;
+  const a=(v-old.v)/3.6/((t-old.t)/1000); // m/s², approximate
+  if(a<-3.5){trip.hardB++;harsh={key:'فرملة عنيفة',until:t+5000}}
+  else if(a>3){trip.hardA++;harsh={key:'تسارع عنيف',until:t+5000}}
+}
+function summary(){
+  $('log').textContent=['ملخص الرحلة','المسافة: '+trip.km.toFixed(1)+' km',
+    'الوقود (تقديري): '+trip.fuel.toFixed(2)+' L','الاستهلاك: '+(trip.km>.2?(trip.fuel*100/trip.km).toFixed(1):'--')+' L/100km',
+    'أقصى سرعة: '+Math.round(trip.maxV)+' km/h','متوسط السرعة أثناء السير: '+(trip.move?Math.round(trip.km*3600000/trip.move):'--')+' km/h',
+    'زمن السير: '+Math.round(trip.move/60000)+' دقيقة','زمن الرالنتي: '+Math.round(trip.idle/60000)+' دقيقة',
+    'تسارع عنيف: '+trip.hardA+'، فرملة عنيفة: '+trip.hardB].join('\n');
+  $('log').scrollIntoView();
+}
+$('sum').onclick=summary;
+function alerts(){
+  const v=V['0D'], rpm=V.r5??V['0C'], now=Date.now(), list=[];
+  const add=(key,text,every,sound)=>{list.push(text); events.add(key); if(now-(last_[key]||0)>every){last_[key]=now;beep(sound)}};
+  if(limit&&v>limit+3)add('تجاوز السرعة','تجاوزت '+limit+' km/h',10000,[1400,1400,1400]);
+  if(V.cool>=110)add('سخونة المحرك','المحرك ساخن '+V.cool+' °C، توقف بأمان',15000,[1600,500,1600,500]);
+  else if(V.cool<60&&rpm>3500)add('دوران مرتفع والمحرك بارد','المحرك بارد، خفف الدوران',20000,[600,600]);
+  lowVolt=(rpm>600&&V.volt<12.8)?(lowVolt||now):0;
+  if(lowVolt&&now-lowVolt>15000)add('جهد منخفض','جهد البطارية '+V.volt.toFixed(1)+' V',60000,[500,500,500]);
+  if(start!==null&&start-used<=9){
+    const l=Math.max(0,start-used), avg=dist>2?used*100/dist:7;
+    add('وقود قليل','الوقود قليل: '+l.toFixed(1)+' L، المدى التقديري '+Math.round(l*100/avg)+' km',600000,[900,600]);
+  }
+  const dt=tick?Math.min(now-tick,5000):0, gap=tick?now-tick:0; tick=now;
+  trip.km+=Math.max(0,dist-pd); trip.fuel+=Math.max(0,used-pu); pd=dist; pu=used; trip.maxV=Math.max(trip.maxV,v||0);
+  if(v>3){ if(stopMs>900000||gap>900000)drive=0; stopMs=0; trip.move+=dt; drive+=dt }
+  else stopMs+=dt;
+  if(drive>=7200000&&stopMs<900000)add('استراحة','ساعتان من القيادة، خذ استراحة',900000,[800,1000,800]);
+  if(harsh&&now<harsh.until)add(harsh.key,harsh.key,5000,[300]);
+  if(v===0&&rpm>500){idleFrom=idleFrom||now; trip.idle+=dt;
+    if(now-idleFrom>90000&&V.cool>=60)add('رالنتي طويل','رالنتي طويل، أطفئ المحرك إن كان التوقف مستمراً',60000,[500,700]);
+  } else idleFrom=0;
+  $('dspd').textContent=v==null?'--':Math.round(v);
+  $('dgear').textContent=$('gear').textContent; $('dgear').style.color=$('gear').style.color==='var(--red)'?'var(--red)':'var(--accent)';
+  $('alert').innerHTML=list.join('<br>');
+}
+function save(){
+  if(!log_.length){$('st').textContent='لا يوجد تسجيل';return}
+  const cols=[...new Set(log_.flatMap(Object.keys))], q=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
+  const csv='\ufeff'+[cols,...log_.map(r=>cols.map(c=>r[c]))].map(l=>l.map(q).join(',')).join('\n');
+  const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));
+  a.download='Trajet_Rec_'+log_[0].time.replace(' ','_').replace(/:/g,'-')+'.csv'; a.click();
+}
+$('save').onclick=save;
+$('rec').onclick=()=>{
+  recording=!recording;
+  if(recording){log_=[];seg=null;events=new Set();$('rec').textContent='إيقاف التسجيل وحفظه'}
+  else{keep();save();$('rec').textContent='بدء تسجيل الرحلة'}
+};
+// automatic odometer and fuel correction, kept on the phone
+let K=1,cal=null,odoC=null,ticks=0,odoEst=0;
+try{K=+localStorage.getItem('k')||1;cal=JSON.parse(localStorage.getItem('cal'));odoEst=+localStorage.getItem('odo')||0}catch(e){}
+function store(){try{localStorage.setItem('cal',JSON.stringify(cal));localStorage.setItem('k',K);if(odoBase!==null)localStorage.setItem('odo',odoBase+dist)}catch(e){}}
+function calibrate(){
+  if(odoBase!==null)odoEst=odoBase+dist;
+  dist=0; used=0; start=tank;
+  if(odoC!==null)odoBase=(odoEst>=odoC&&odoEst<odoC+10)?odoEst:odoC;
+  if(tank===null||odoC===null)return;
+  if(!cal||tank>cal.L+2)cal={L:tank,odo:odoC,raw:0,km:0}; // first run or refuel
+  else{
+    const drop=cal.L-tank, km=odoC-cal.odo;
+    if(drop>=8&&km>=100&&cal.km>=20&&cal.raw>0){
+      K=Math.min(1.5,Math.max(.6,(drop/km)/(cal.raw/cal.km)));
+      row('الاستهلاك الحقيقي (حساس ÷ عدّاد)',(drop*100/km).toFixed(1),'L/100km');
+    }
+  }
+  row('معامل التصحيح التلقائي',K.toFixed(2)); store();
+}
+// gear estimate from km/h per 1000 rpm (approximate 5-speed values, refined while driving)
+let ratio=[7.6,13.8,20.8,28,35.5],gear=0,cand=0,since=0,beeped=0,audio=null;
+try{ratio=JSON.parse(localStorage.getItem('ratio'))||ratio}catch(e){}
+const BASE=[7.6,13.8,20.8,28,35.5];
+// shift points learned from the driver's own gear changes, within safe limits
+let pts={up:[2500,2500,2500,2500,2500],down:[1300,1300,1300,1300,1300]},before=0;
+try{pts=JSON.parse(localStorage.getItem('pts'))||pts}catch(e){}
+// judge each change: timing, and engine speed against wheel speed when the clutch was released
+let free=null,shifts=0,onTime=0;
+function rate(from,to,v){
+  if(!from||Math.abs(to-from)!==1||!before)return;
+  const target=v*1000/ratio[to-1], up=to>from;
+  let timing='في الوقت المناسب';
+  if(up){if(target<1300)timing='رفع مبكر';else if(before>3200)timing='رفع متأخر'}
+  else{if(target>3200)timing='خفض مبكر';else if(before<1100)timing='خفض متأخر'}
+  let match='التوافق غير مقاس';
+  if(free&&Date.now()-free.t<4000){const d=free.rpm-target;
+    match=Math.abs(d)<=250?'الدوران متوافق':d>0?'الدوران أعلى من العجلات':'الدوران أقل من العجلات';
+    row('فرق الدوران عند التغيير',Math.round(d),'rpm')}
+  shifts++; const good=timing==='في الوقت المناسب'; if(good)onTime++;
+  const text=from+' ← '+to+': '+timing+'، '+match;
+  $('verdict').textContent=text; row('آخر تغيير',text); row('تغييرات في وقتها',onTime+' من '+shifts);
+  if(good)learn(from,to);
+  free=null;
+}
+function learn(from,to){
+  if(!from||Math.abs(to-from)!==1||!before)return;
+  const [k,lo,hi]=to>from?['up',2000,3500]:['down',1100,1800];
+  pts[k][from-1]=Math.round(.8*pts[k][from-1]+.2*Math.min(hi,Math.max(lo,before)));
+  row((to>from?'نقطة الرفع المتعلَّمة من ':'نقطة الخفض المتعلَّمة من ')+from,pts[k][from-1],'rpm');
+  try{localStorage.setItem('pts',JSON.stringify(pts));localStorage.setItem('ratio',JSON.stringify(ratio))}catch(e){}
+}
+function beep(freqs){
+  if(!audio)return;
+  freqs.forEach((f,i)=>{const o=audio.createOscillator(),g=audio.createGain(),t=audio.currentTime+i*.22;
+    o.frequency.value=f; g.gain.value=.4; o.connect(g).connect(audio.destination); o.start(t); o.stop(t+.16)});
+}
+function shift(){
+  const rpm=V.r5??V['0C'], v=V['0D'], map=V['0B']||0, now=Date.now(); let g=0;
+  if(v===0){gear=0;cand=0;$('gear').textContent='N';$('gear').style.color='var(--fg)';return}
+  if(rpm>600&&v>4){const x=v*1000/rpm; let best=.14;
+    ratio.forEach((r,i)=>{const e=Math.abs(x-r)/r; if(e<best){best=e;g=i+1}})}
+  if(!g&&v>4&&rpm>0)free={rpm,t:now}; // engine not coupled to the wheels
+  if(g!==cand){cand=g;since=now}
+  if(now-since<1200)return; // ignore clutch and gear changes
+  if(g&&g!==gear){rate(gear,g,v);gear=g;before=0} let tip=''; // keep the last gear while moving (clutch, gear change)
+  if(g){
+    const r=ratio[g-1]*.98+(v*1000/rpm)*.02; if(Math.abs(r-BASE[g-1])/BASE[g-1]<.1)ratio[g-1]=r;
+    before=rpm; // last steady rpm in this gear
+    const up=pts.up[g-1]+(map>70?800:150);
+    if(g<5&&rpm>up&&map>30)tip='▲';
+    else if(g>1&&rpm<pts.down[g-1]-100&&map>45)tip='▼';
+  }
+  $('gear').textContent=(gear||'–')+(tip?' '+tip+(gear+(tip==='▲'?1:-1)):'');
+  $('gear').style.color=tip?'var(--red)':'var(--fg)';
+  if(tip&&now-beeped>6000){beeped=now; beep(tip==='▲'?[700,1100]:[700,400]); try{localStorage.setItem('ratio',JSON.stringify(ratio))}catch(e){}}
+}
+let spdGroup=0,mapGroup=0;
+// engine over K-line: VW measuring blocks (read only)
+// [settings before init, first request]
+const INIT=[['ATSH8110F1','ATIIA01','ATKW0'],'1089'];
+const INITS=[INIT,INIT,INIT]; // the method that worked, retried
+let good=0;
+async function kline(){
+  for(let t=0;t<INITS.length;t++){
+    const k=(good+t)%INITS.length, [pre,first]=INITS[k];
+    $('st').textContent='تهيئة خط K، المحاولة '+(k+1)+'/'+INITS.length;
+    await cmd('ATZ',4000); for(const c of ['ATE0','ATL0','ATSP4','ATAL','ATSTFF',...pre])await cmd(c); head='';
+    await sleep(5500);
+    const r=await cmd(first,20000);
+    const note=(k+1)+') '+[...pre,first].join(' ')+' → '+r.replace(/[\r\n>]+/g,' ');
+    if(!/ERROR|UNABLE|STOPPED/i.test(r)&&r.replace(/[>\s]/g,'')){
+      await cmd('ATSH8110F1');
+      if(data(await cmd('1089',3000),'5089')){good=k;$('log').textContent+=note+' ✓\n';return}
+    }
+    $('log').textContent+=note+'\n';
+  }
+  throw new Error('فشل الاتصال بالمحرك على خط K');
+}
+// KWP1281-style value formulas: code:[name,unit,fn]
+const F={1:['دوران المحرك','rpm',(a,b)=>a*b/5],2:['الحمل','%',(a,b)=>a*b*.002],3:['زاوية الخانق','°',(a,b)=>a*b*.002],
+4:['توقيت الإشعال','°',(a,b)=>Math.abs(b-127)*.01*a],5:['الحرارة','°C',(a,b)=>a*(b-100)*.1],6:['الجهد','V',(a,b)=>a*b*.001],
+7:['السرعة','km/h',(a,b)=>a*b*.01],8:['قيمة','',(a,b)=>a*b*.1],11:['لامدا','λ',(a,b)=>1+(b-128)*a*.0001],
+15:['زمن الحقن','ms',(a,b)=>a*b*.01],16:['بتات الحالة','',(a,b)=>b.toString(2).padStart(8,'0')],
+18:['الضغط','mbar',(a,b)=>a*b*.04],20:['تصحيح لامدا','%',(a,b)=>a*(b-128)/128],23:['نسبة التشغيل','%',(a,b)=>a*b/256],
+25:['تدفق الهواء','g/s',(a,b)=>b*1.421+a/182],26:['الحرارة','°C',(a,b)=>b-a],27:['توقيت الإشعال','°',(a,b)=>Math.abs(b-128)*.01*a],
+33:['نسبة','%',(a,b)=>a?100*b/a:100*b],34:['تصحيح','kW',(a,b)=>(b-128)*a*.01],35:['استهلاك الوقود','L/h',(a,b)=>a*b*.01],
+54:['عدّاد','',(a,b)=>a*256+b],
+9:['تأخير الإشعال','°',(a,b)=>(b-127)*.02*a],21:['جهد حساس','V',(a,b)=>a*b*.001],47:['زمن الحقن (مرجّح)','ms',(a,b)=>(b-128)*a]};
+// position names inferred from VW group layout and the values of this car
+const NAMES={'1-2':'حرارة ماء التبريد','2-2':'حمل المحرك','2-4':'ضغط السحب MAP','4-2':'جهد البطارية',
+'4-3':'حرارة ماء التبريد','4-4':'حرارة هواء السحب','5-3':'السرعة'};
+async function group(g,first){
+  const h=g.toString(16).padStart(2,'0').toUpperCase(), r=await cmd('21'+h,3000), d=data(r,'61'+h);
+  if(!d||d.length<3)return false;
+  lastRaw=d;
+  if(first)$('log').textContent+=h+': '+d.map(x=>x.toString(16).padStart(2,'0')).join(' ')+'\n';
+  for(let i=0;i+2<d.length;i+=3){
+    const [c,a,b]=d.slice(i,i+3); if(c===0x25)continue;
+    const f=F[c], tag=' (م'+g+'-'+(i/3+1)+')';
+    if(!f){row('غير معروف'+tag,'كود '+c+': '+a+' '+b);continue}
+    const v=f[2](a,b); row((NAMES[g+'-'+(i/3+1)]||f[0])+tag,typeof v==='string'?v:+v.toFixed(2),f[1]);
+    if(c===1)V['0C']=v;
+    if(c===1&&g===5)V.r5=v;
+    const at=g+'-'+(i/3+1);
+    if(c===26&&(at==='1-2'||at==='4-3'))V.cool=v;
+    if(c===6&&at==='4-2')V.volt=v;
+    if(g===4&&i===9&&c===26)V['0F']=v;
+    if(c===7){V['0D']=v;spdGroup=g;motion(v)}
+    if(c===18&&!mapGroup)mapGroup=g;
+    if(c===18&&g===mapGroup){V['0B']=v/10;row('MAP خام (a b)',a+' '+b)}
+  }
+  return true;
+}
+$('go').onclick=async()=>{
+  if(!navigator.serial){$('st').textContent='استعمل Chrome';return}
+  $('go').disabled=true;
+  try{audio=audio||new AudioContext(); audio.resume(); beep([900])}catch(e){}
+  let port,reader,alive=true;
+  try{
+    port=await navigator.serial.requestPort();
+    await port.open({baudRate:38400});
+    writer=port.writable.getWriter(); reader=port.readable.getReader(); head='';
+    (async()=>{const td=new TextDecoder();try{for(;;){const {value,done}=await reader.read();if(done)break;buf+=td.decode(value,{stream:true});if(buf.includes('>'))wake&&wake()}}catch(e){}alive=false})();
+    await cmd('ATZ',4000);
+    for(const c of ['ATE0','ATL0','ATSP6','ATAT1'])await cmd(c);
+    $('st').textContent='قراءة لوحة العدّاد (CAN)';
+    await cluster(); ext=[];
+    for(const x of DEFS.filter(x=>x.e==='C'))if(await uds(x))ext.push(x);
+    if(V.amb!=null)V['0F']=V.amb;
+    calibrate();
+    await kline();
+    const found=[];
+    for(let g=1;g<=30&&alive;g++){$('st').textContent='فحص مجموعة القياس '+g+'/30';if(await group(g,true))found.push(g)}
+    if(!found.length)throw new Error('لم ترد أي مجموعة قياس'); last=0;
+    const main=[...new Set([found[0],spdGroup,mapGroup].filter(Boolean))];
+    for(let n=0;alive;n++){
+      let ok=false;
+      for(const g of main){ok=await group(g)||ok; if(spdGroup){await group(spdGroup);shift()}}
+      await group(found[n%found.length]);
+      if(n%10===0&&found.includes(4))await group(4);
+      $('st').textContent=ok?'متصل بالمحرك (خط K)، '+found.length+' مجموعة':'إعادة الاتصال بالمحرك';
+      if(!ok)await kline();
+      fuel(); shift(); alerts(); record();
+    }
+    throw new Error('انقطع الاتصال');
+  }catch(e){$('st').textContent='خطأ: '+e.message}
+  try{await reader.cancel();reader.releaseLock();writer.releaseLock();await port.close()}catch(e){}
+  $('go').disabled=false; last=0;
+};
+
+// offline copy: the app opens without the local server after the first visit
+if('serviceWorker' in navigator){navigator.serviceWorker.register('sw.js').then(()=>navigator.serviceWorker.ready)
+  .then(()=>{if($('st').textContent.startsWith('شغّل'))$('st').textContent='جاهز للعمل دون خادم. شغّل المحرك ثم اضغط اتصال'}).catch(()=>{})}
+navigator.storage&&navigator.storage.persist&&navigator.storage.persist();
+</script>
+</body>
+</html>
