@@ -508,14 +508,14 @@ async function connect(byUser){
   }catch(e){$('st').textContent='خطأ: '+e.message}
   try{await reader.cancel();reader.releaseLock();writer.releaseLock();await port.close()}catch(e){}
   $('go').disabled=false; last=0; busy=false; fails++;
-  if(again){$('st').textContent+=' — إعادة المحاولة تلقائياً'; retry=setTimeout(connect,8000)}
+  if(again){$('st').textContent+=' — اضغط "اتصال" للمحاولة من جديد'}
 }
 $('go').onclick=()=>connect(true);
 // sound needs one touch on the screen
 document.addEventListener('pointerdown',()=>{try{audio=audio||new AudioContext(); audio.resume(); keepAwake()}catch(e){}});
 try{audio=new AudioContext(); audio.resume().then(keepAwake).catch(()=>{})}catch(e){}
 if(log_.length)$('save').textContent='تنزيل سجل الرحلات ('+log_.length+' km)';
-if(navigator.serial)setTimeout(connect,700);
+
 
 // offline copy: the app opens without the local server after the first visit
 if('serviceWorker' in navigator){navigator.serviceWorker.register('sw.js').then(()=>navigator.serviceWorker.ready)
