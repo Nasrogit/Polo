@@ -51,8 +51,7 @@ pre{color:var(--fg);font:14px/1.7 system-ui;white-space:pre-wrap;direction:rtl}
 <div class="card"><div id="g"></div></div>
 <button id="go">اتصال</button>
 <p id="st">شغّل المحرك ثم اضغط اتصال</p>
-<div class="btns"><button id="rec">بدء تسجيل الرحلة</button><button id="sum">ملخص الرحلة</button></div>
-<button id="save">حفظ ملف آخر تسجيل</button>
+<div class="btns"><button id="save">تنزيل سجل الرحلات</button><button id="sum">ملخص الرحلة</button></div>
 <button id="theme"></button>
 <pre id="log"></pre>
 <details><summary>كل البيانات</summary><table id="t"></table></details>
@@ -226,14 +225,17 @@ let lock=null;
 async function awake(){try{if(navigator.wakeLock&&document.visibilityState==='visible')lock=await navigator.wakeLock.request('screen')}catch(e){}}
 document.addEventListener('visibilitychange',awake); document.addEventListener('click',()=>{if(!lock||lock.released)awake()}); awake();
 // trip recording: one line per second, kept in localStorage until the next recording
-let log_=[],recording=false,lastRec=0;
+let log_=[],recording=true,lastRec=0,partial=null;
+try{partial=JSON.parse(localStorage.getItem('seg'))}catch(e){}
 try{log_=JSON.parse(localStorage.getItem('trajet')||'[]')}catch(e){}
 function keep(){try{localStorage.setItem('trajet',JSON.stringify(log_))}catch(e){$('st').textContent='ذاكرة التسجيل ممتلئة، احفظ الملف الآن'}}
 // one line per kilometre
 let seg=null,events=new Set();
 const newSeg=()=>({km:0,fuel:0,ms:0,maxV:0,maxR:0,d:dist,u:used,t:Date.now()});
 function record(){
-  if(!recording)return; seg??=newSeg();
+  if(!recording)return;
+  if(!seg){seg=newSeg(); if(partial){const {km,fuel,ms,maxV,maxR}=partial; Object.assign(seg,{km,fuel,ms,maxV,maxR}); partial=null}}
+  if(Date.now()-lastRec>5000){lastRec=Date.now(); try{localStorage.setItem('seg',JSON.stringify(seg))}catch(e){}}
   const now=Date.now(), dd=Math.max(0,dist-seg.d);
   seg.km+=dd; seg.fuel+=Math.max(0,used-seg.u); seg.ms+=now-seg.t; seg.d=dist; seg.u=used; seg.t=now;
   seg.maxV=Math.max(seg.maxV,V['0D']||0); seg.maxR=Math.max(seg.maxR,V.r5||0);
@@ -242,16 +244,20 @@ function record(){
     'متوسط السرعة (km/h)':(seg.km*3600000/seg.ms).toFixed(1),'أقصى سرعة (km/h)':Math.round(seg.maxV),'أقصى دوران (rpm)':Math.round(seg.maxR),
     'وقود (L)':seg.fuel.toFixed(3),'L/100km':(seg.fuel*100/seg.km).toFixed(1),'الخزان المقدّر (L)':start===null?'':(start-used).toFixed(2),
     'المسافة الإجمالية (km)':odoBase===null?'':(odoBase+dist).toFixed(1),'حرارة الماء (°C)':V.cool??'','الجهد (V)':V.volt??'','التنبيهات':[...events].join(' / ')});
-  keep(); events=new Set(); seg=newSeg(); $('rec').textContent='إيقاف التسجيل وحفظه ('+log_.length+' km)';
+  keep(); events=new Set(); seg=newSeg(); $('save').textContent='تنزيل سجل الرحلات ('+log_.length+' km)';
 }
 // driving alerts
 let limit=0,lowVolt=0; const last_={};
 try{limit=+localStorage.getItem('limit')||0}catch(e){}
+let custom=70; try{custom=+localStorage.getItem('custom')||70}catch(e){}
 function drawLimits(){
-  $('lims').innerHTML=[0,60,80,90,100,120].map(x=>'<button data-v="'+x+'" class="'+(x===limit?'on':'')+'">'+(x||'بدون')+'</button>').join('');
+  $('lims').innerHTML=[0,60,80,90,100,120].map(x=>'<button data-v="'+x+'" class="'+(x===limit?'on':'')+'">'+(x||'بدون')+'</button>').join('')
+    +'<button data-d="5">＋5</button><button data-v="'+custom+'" class="'+(limit===custom?'on':'')+'">'+custom+' ✎</button><button data-d="-5">−5</button>';
 }
 drawLimits();
-$('lims').onclick=e=>{const v=e.target.dataset.v; if(v===undefined)return; limit=+v; drawLimits(); try{localStorage.setItem('limit',limit)}catch(x){}};
+$('lims').onclick=e=>{let v=e.target.dataset.v; const d=e.target.dataset.d;
+  if(d){custom=Math.min(200,Math.max(20,custom+ +d)); v=custom; try{localStorage.setItem('custom',custom)}catch(x){}}
+  if(v===undefined)return; limit=+v; drawLimits(); try{localStorage.setItem('limit',limit)}catch(x){}};
 // rest break, harsh driving, long idle and trip summary
 const trip={km:0,fuel:0,move:0,idle:0,maxV:0,hardA:0,hardB:0};
 let hist=[],harsh=null,drive=0,stopMs=0,idleFrom=0,tick=0,pd=0,pu=0;
@@ -293,6 +299,7 @@ function alerts(){
   if(v===0&&rpm>500){idleFrom=idleFrom||now; trip.idle+=dt;
     if(now-idleFrom>90000&&V.cool>=60)add('رالنتي طويل','رالنتي طويل، أطفئ المحرك إن كان التوقف مستمراً',60000,[500,700]);
   } else idleFrom=0;
+  if(!audio||audio.state!=='running')list.push('المس الشاشة لتفعيل الصوت');
   $('dspd').textContent=v==null?'--':Math.round(v);
   $('dgear').textContent=$('gear').textContent; $('dgear').style.color=$('gear').style.color==='var(--red)'?'var(--red)':'var(--accent)';
   $('alert').innerHTML=list.join('<br>');
@@ -302,14 +309,9 @@ function save(){
   const cols=[...new Set(log_.flatMap(Object.keys))], q=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
   const csv='\ufeff'+[cols,...log_.map(r=>cols.map(c=>r[c]))].map(l=>l.map(q).join(',')).join('\n');
   const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));
-  a.download='Trajet_Rec_'+log_[0].time.replace(' ','_').replace(/:/g,'-')+'.csv'; a.click();
+  a.download='Trajet_Rec_'+log_[log_.length-1].time.replace(' ','_').replace(/:/g,'-')+'.csv'; a.click();
 }
 $('save').onclick=save;
-$('rec').onclick=()=>{
-  recording=!recording;
-  if(recording){log_=[];seg=null;events=new Set();$('rec').textContent='إيقاف التسجيل وحفظه'}
-  else{keep();save();$('rec').textContent='بدء تسجيل الرحلة'}
-};
 // automatic odometer and fuel correction, kept on the phone
 let K=1,cal=null,odoC=null,ticks=0,odoEst=0;
 try{K=+localStorage.getItem('k')||1;cal=JSON.parse(localStorage.getItem('cal'));odoEst=+localStorage.getItem('odo')||0}catch(e){}
@@ -449,14 +451,19 @@ async function group(g,first){
   }
   return true;
 }
-$('go').onclick=async()=>{
+let busy=false,retry=null,fails=0;
+async function connect(byUser){
+  if(busy)return; clearTimeout(retry);
   if(!navigator.serial){$('st').textContent='استعمل Chrome';return}
   $('go').disabled=true;
-  try{audio=audio||new AudioContext(); audio.resume(); keepAwake(); beep([659,880,1319])}catch(e){}
-  let port,reader,alive=true;
+  busy=true;
+  let port,reader,alive=true,again=true;
   try{
-    port=await navigator.serial.requestPort();
-    await port.open({baudRate:38400});
+    port=(await navigator.serial.getPorts())[0];
+    if(byUser&&(!port||fails>=2))port=await navigator.serial.requestPort();
+    if(!port){again=false; $('go').disabled=false; busy=false; $('st').textContent='اضغط "اتصال" مرة واحدة لاختيار المحوّل'; return}
+    try{await port.open({baudRate:38400})}catch(e){beep([784,523]); throw new Error('شغّل البلوتوث وتأكد من المحوّل')}
+    fails=0;
     writer=port.writable.getWriter(); reader=port.readable.getReader(); head='';
     (async()=>{const td=new TextDecoder();try{for(;;){const {value,done}=await reader.read();if(done)break;buf+=td.decode(value,{stream:true});if(buf.includes('>'))wake&&wake()}}catch(e){}alive=false})();
     await cmd('ATZ',4000);
@@ -483,8 +490,15 @@ $('go').onclick=async()=>{
     throw new Error('انقطع الاتصال');
   }catch(e){$('st').textContent='خطأ: '+e.message}
   try{await reader.cancel();reader.releaseLock();writer.releaseLock();await port.close()}catch(e){}
-  $('go').disabled=false; last=0;
-};
+  $('go').disabled=false; last=0; busy=false; fails++;
+  if(again){$('st').textContent+=' — إعادة المحاولة تلقائياً'; retry=setTimeout(connect,8000)}
+}
+$('go').onclick=()=>connect(true);
+// sound needs one touch on the screen
+document.addEventListener('pointerdown',()=>{try{audio=audio||new AudioContext(); audio.resume(); keepAwake()}catch(e){}});
+try{audio=new AudioContext(); audio.resume().then(keepAwake).catch(()=>{})}catch(e){}
+if(log_.length)$('save').textContent='تنزيل سجل الرحلات ('+log_.length+' km)';
+if(navigator.serial)setTimeout(connect,700);
 
 // offline copy: the app opens without the local server after the first visit
 if('serviceWorker' in navigator){navigator.serviceWorker.register('sw.js').then(()=>navigator.serviceWorker.ready)
