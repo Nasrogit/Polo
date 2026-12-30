@@ -38,6 +38,11 @@ table{width:100%;border-collapse:collapse;margin-top:8px;font-size:.9rem;font-va
 td{border-bottom:1px solid var(--track);padding:6px 2px}
 td+td{direction:ltr;text-align:left;font-weight:700}
 pre{color:var(--fg);font:14px/1.7 system-ui;white-space:pre-wrap;direction:rtl}
+#dgear{width:130px;height:130px;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1}
+#dgear span{font-size:5rem}
+#dgear small{font-size:1.6rem}
+#dgear.up{background:#12b76a;color:#000}
+#dgear.down{background:#ffb020;color:#000}
 </style>
 </head>
 <body>
@@ -301,7 +306,7 @@ function alerts(){
   } else idleFrom=0;
   if(!audio||audio.state!=='running')list.push('المس الشاشة لتفعيل الصوت');
   $('dspd').textContent=v==null?'--':Math.round(v);
-  $('dgear').textContent=$('gear').textContent; $('dgear').style.color=$('gear').style.color==='var(--red)'?'var(--red)':'var(--accent)';
+   
   $('alert').innerHTML=list.join('<br>');
 }
 function save(){
@@ -374,10 +379,16 @@ function beep(freqs){
 let alive_=null;
 function keepAwake(){if(alive_||!audio)return; const g=audio.createGain(); alive_=audio.createOscillator();
   alive_.frequency.value=20; g.gain.value=.002; alive_.connect(g).connect(audio.destination); alive_.start()}
+// the gear box: current gear, or the gear to select on a green (up) or orange (down) box
+function advise(tip){
+  const up=tip==='▲', html=tip?'<small>'+(up?'ارفع':'خفّض')+'</small><span>'+(gear+(up?1:-1))+'</span>':'<span>'+(V['0D']===0?'N':gear||'–')+'</span>';
+  const b=$('dgear'); b.className=tip?(up?'up':'down'):'';
+  if(b.dataset.h!==html){b.dataset.h=html; b.innerHTML=html}
+}
 function shift(){
   const rpm=V.r5??V['0C'], v=V['0D'], map=V['0B']||0, now=Date.now(); let g=0;
-  if(v===0){gear=0;cand=0;$('gear').textContent='N';$('gear').style.color='var(--fg)';return}
-  if(rpm>600&&v>4){const x=v*1000/rpm; let best=.14;
+  if(v===0){gear=0;cand=0;$('gear').textContent='N';advise('');$('gear').style.color='var(--fg)';return}
+  if(rpm>600&&v>4){ row('نسبة النقل (km/h لكل 1000 rpm)',(v*1000/rpm).toFixed(1));const x=v*1000/rpm; let best=.14;
     ratio.forEach((r,i)=>{const e=Math.abs(x-r)/r; if(e<best){best=e;g=i+1}})}
   if(!g&&v>4&&rpm>0)free={rpm,t:now}; // engine not coupled to the wheels
   if(g!==cand){cand=g;since=now}
@@ -392,6 +403,7 @@ function shift(){
   }
   $('gear').textContent=(gear||'–')+(tip?(tip==='▲'?' ► '+(gear+1):' ◄ '+(gear-1)):'');
   $('gear').style.color=tip?'var(--red)':'var(--fg)';
+  advise(tip);
   if(tip&&now-beeped>6000){beeped=now; beep(tip==='▲'?[659,988]:[784,523]); try{localStorage.setItem('ratio',JSON.stringify(ratio))}catch(e){}}
 }
 let spdGroup=0,mapGroup=0;
