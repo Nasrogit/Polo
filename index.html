@@ -479,7 +479,7 @@ async function connect(byUser){
     port=(await navigator.serial.getPorts())[0];
     if(byUser&&(!port||fails>=2))port=await navigator.serial.requestPort();
     if(!port){again=false; $('go').disabled=false; busy=false; $('st').textContent='اضغط "اتصال" مرة واحدة لاختيار المحوّل'; return}
-    try{await port.open({baudRate:38400})}catch(e){beep([784,523]); throw new Error('شغّل البلوتوث وتأكد من المحوّل')}
+    try{await port.open({baudRate:38400})}catch(e){if(!fails)beep([784,523]); throw new Error('شغّل البلوتوث وتأكد من المحوّل')}
     fails=0;
     writer=port.writable.getWriter(); reader=port.readable.getReader(); head='';
     (async()=>{const td=new TextDecoder();try{for(;;){const {value,done}=await reader.read();if(done)break;buf+=td.decode(value,{stream:true});if(buf.includes('>'))wake&&wake()}}catch(e){}alive=false})();
@@ -508,12 +508,13 @@ async function connect(byUser){
   }catch(e){$('st').textContent='خطأ: '+e.message}
   try{await reader.cancel();reader.releaseLock();writer.releaseLock();await port.close()}catch(e){}
   $('go').disabled=false; last=0; busy=false; fails++;
-  if(again){$('st').textContent+=' — اضغط "اتصال" للمحاولة من جديد'}
+  if(again){$('st').textContent='في انتظار السيارة: شغّل الكونتاكت (والبلوتوث)، سأعيد المحاولة تلقائياً'; retry=setTimeout(connect,8000)}
 }
 $('go').onclick=()=>connect(true);
 // sound needs one touch on the screen
 document.addEventListener('pointerdown',()=>{try{audio=audio||new AudioContext(); audio.resume(); keepAwake()}catch(e){}});
 try{audio=new AudioContext(); audio.resume().then(keepAwake).catch(()=>{})}catch(e){}
+if(navigator.serial)setTimeout(connect,700);
 if(log_.length)$('save').textContent='تنزيل سجل الرحلات ('+log_.length+' km)';
 
 
