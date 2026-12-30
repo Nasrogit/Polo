@@ -22,15 +22,15 @@ body{margin:0 auto;max-width:460px;padding:10px;background:var(--bg);color:var(-
 .dim,#verdict,#st{color:var(--dim);font-size:.85rem}
 #alert{color:var(--red);font-weight:800;font-size:1.3rem}
 #st{text-align:center;margin:4px 0}
-#lims{display:flex;gap:5px;margin-top:8px}
+#lims{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:8px}
 button{font:inherit;width:100%;min-height:48px;border:0;border-radius:14px;background:var(--track);color:var(--fg);font-weight:700}
-#lims button{padding:0;font-size:.95rem}
+#lims button{padding:0;font-size:1.8rem;font-weight:800;min-height:62px}
 #lims .on{background:var(--accent);color:#04120f}
 #theme{margin-top:8px}
 #go{background:var(--accent);color:#04120f;font-size:1.2rem;min-height:58px}
 .btns{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
 button:disabled{opacity:.45}
-#g{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;direction:ltr;text-align:center}
+#g{display:grid;grid-template-columns:1fr 1fr;gap:4px;direction:ltr;text-align:center}
 #g svg:nth-child(2){display:none}
 svg{width:100%}
 summary{font-weight:700;cursor:pointer;min-height:32px}
@@ -69,13 +69,13 @@ paint(); setInterval(paint,60000);
 const $=i=>document.getElementById(i), sleep=m=>new Promise(r=>setTimeout(r,m));
 
 // gauges
-const G={rpm:['1/min × 1000',7,1],spd:['km/h',220,0],fuel:['L (خزان)',45,1],cons:['L/100km',25,1]};
+const G={rpm:['×1000 rpm',7,1],spd:['km/h',220,0],fuel:['L (خزان)',45,1],cons:['L/100km',25,1],temp:['°C ماء',130,0]};
 for(const [id,[u,max]] of Object.entries(G)) $('g').insertAdjacentHTML('beforeend',
 `<svg viewBox="0 0 120 105"><path d="M22 88A48 48 0 1 1 98 88" fill="none" stroke="var(--track)" stroke-width="9"/>
 <path id="a_${id}" d="M22 88A48 48 0 1 1 98 88" fill="none" stroke="var(--red)" stroke-width="9" pathLength="100" stroke-dasharray="0 100"/>
-<text id="v_${id}" x="60" y="66" text-anchor="middle" fill="var(--fg)" font-size="23" font-weight="700">--</text>
-<text id="u_${id}" x="60" y="84" text-anchor="middle" fill="var(--dim)" font-size="10">${u}</text>
-<text x="22" y="102" fill="var(--dim)" font-size="9" text-anchor="middle">0</text><text x="98" y="102" fill="var(--dim)" font-size="9" text-anchor="middle">${max}</text></svg>`);
+<text id="v_${id}" x="60" y="65" text-anchor="middle" fill="var(--fg)" font-size="29" font-weight="700">--</text>
+<text id="u_${id}" x="60" y="84" text-anchor="middle" fill="var(--fg)" font-size="13" font-weight="700">${u}</text>
+<text x="22" y="102" fill="var(--dim)" font-size="11" text-anchor="middle">0</text><text x="98" y="102" fill="var(--dim)" font-size="11" text-anchor="middle">${max}</text></svg>`);
 function gauge(id,v,txt){
   const [,max,d]=G[id];
   $('v_'+id).textContent=txt??(v==null?'--':v.toFixed(d));
@@ -275,7 +275,7 @@ $('sum').onclick=summary;
 function alerts(){
   const v=V['0D'], rpm=V.r5??V['0C'], now=Date.now(), list=[];
   const add=(key,text,every,sound)=>{list.push(text); events.add(key); if(now-(last_[key]||0)>every){last_[key]=now;beep(sound)}};
-  if(limit&&v>limit+3)add('تجاوز السرعة','تجاوزت '+limit+' km/h',10000,[1400,1400,1400]);
+  if(limit&&v>limit+3)add('تجاوز السرعة','تجاوزت '+limit+' km/h',10000,[1047,1319,1568]);
   if(V.cool>=110)add('سخونة المحرك','المحرك ساخن '+V.cool+' °C، توقف بأمان',15000,[1600,500,1600,500]);
   else if(V.cool<60&&rpm>3500)add('دوران مرتفع والمحرك بارد','المحرك بارد، خفف الدوران',20000,[600,600]);
   lowVolt=(rpm>600&&V.volt<12.8)?(lowVolt||now):0;
@@ -362,10 +362,16 @@ function learn(from,to){
   try{localStorage.setItem('pts',JSON.stringify(pts));localStorage.setItem('ratio',JSON.stringify(ratio))}catch(e){}
 }
 function beep(freqs){
-  if(!audio)return;
-  freqs.forEach((f,i)=>{const o=audio.createOscillator(),g=audio.createGain(),t=audio.currentTime+i*.22;
-    o.frequency.value=f; g.gain.value=.4; o.connect(g).connect(audio.destination); o.start(t); o.stop(t+.16)});
+  if(!audio)return; audio.resume();
+  freqs.forEach((f,i)=>{const t=audio.currentTime+i*.17;
+    [[1,.45],[2,.12],[3,.04]].forEach(([h,vol])=>{const o=audio.createOscillator(),g=audio.createGain();
+      o.frequency.value=f*h; g.gain.setValueAtTime(.0001,t); g.gain.exponentialRampToValueAtTime(vol,t+.02);
+      g.gain.exponentialRampToValueAtTime(.0001,t+.9/h); o.connect(g).connect(audio.destination); o.start(t); o.stop(t+1)})});
 }
+// an inaudible tone keeps the page from being put to sleep behind other apps
+let alive_=null;
+function keepAwake(){if(alive_||!audio)return; const g=audio.createGain(); alive_=audio.createOscillator();
+  alive_.frequency.value=20; g.gain.value=.002; alive_.connect(g).connect(audio.destination); alive_.start()}
 function shift(){
   const rpm=V.r5??V['0C'], v=V['0D'], map=V['0B']||0, now=Date.now(); let g=0;
   if(v===0){gear=0;cand=0;$('gear').textContent='N';$('gear').style.color='var(--fg)';return}
@@ -382,9 +388,9 @@ function shift(){
     if(g<5&&rpm>up&&map>30)tip='▲';
     else if(g>1&&rpm<pts.down[g-1]-100&&map>45)tip='▼';
   }
-  $('gear').textContent=(gear||'–')+(tip?' '+tip+(gear+(tip==='▲'?1:-1)):'');
+  $('gear').textContent=(gear||'–')+(tip?(tip==='▲'?' ► '+(gear+1):' ◄ '+(gear-1)):'');
   $('gear').style.color=tip?'var(--red)':'var(--fg)';
-  if(tip&&now-beeped>6000){beeped=now; beep(tip==='▲'?[700,1100]:[700,400]); try{localStorage.setItem('ratio',JSON.stringify(ratio))}catch(e){}}
+  if(tip&&now-beeped>6000){beeped=now; beep(tip==='▲'?[659,988]:[784,523]); try{localStorage.setItem('ratio',JSON.stringify(ratio))}catch(e){}}
 }
 let spdGroup=0,mapGroup=0;
 // engine over K-line: VW measuring blocks (read only)
@@ -446,7 +452,7 @@ async function group(g,first){
 $('go').onclick=async()=>{
   if(!navigator.serial){$('st').textContent='استعمل Chrome';return}
   $('go').disabled=true;
-  try{audio=audio||new AudioContext(); audio.resume(); beep([900])}catch(e){}
+  try{audio=audio||new AudioContext(); audio.resume(); keepAwake(); beep([659,880,1319])}catch(e){}
   let port,reader,alive=true;
   try{
     port=await navigator.serial.requestPort();
@@ -472,7 +478,7 @@ $('go').onclick=async()=>{
       if(n%10===0&&found.includes(4))await group(4);
       $('st').textContent=ok?'متصل بالمحرك (خط K)، '+found.length+' مجموعة':'إعادة الاتصال بالمحرك';
       if(!ok)await kline();
-      fuel(); shift(); alerts(); record();
+      fuel(); shift(); alerts(); gauge('temp',V.cool); record();
     }
     throw new Error('انقطع الاتصال');
   }catch(e){$('st').textContent='خطأ: '+e.message}
