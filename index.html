@@ -58,6 +58,7 @@ pre{color:var(--fg);font:14px/1.7 system-ui;white-space:pre-wrap;direction:rtl}
 <p id="st">شغّل المحرك ثم اضغط اتصال</p>
 <div class="btns"><button id="save">تنزيل سجل الرحلات</button><button id="sum">ملخص الرحلة</button></div>
 <button id="theme"></button>
+<label style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:8px">سعر اللتر (دج)<input id="price" type="number" inputmode="decimal" step="0.1" min="0" style="width:120px;font:inherit;font-weight:700;background:var(--track);color:var(--fg);border:0;border-radius:12px;padding:10px;direction:ltr"></label>
 <pre id="log"></pre>
 <details><summary>كل البيانات</summary><table id="t"></table></details>
 <script>
@@ -247,7 +248,7 @@ function record(){
   if(seg.km<1)return;
   log_.push({time:new Date().toLocaleString('sv'),'كيلومتر':log_.length+1,'المدة (s)':Math.round(seg.ms/1000),
     'متوسط السرعة (km/h)':(seg.km*3600000/seg.ms).toFixed(1),'أقصى سرعة (km/h)':Math.round(seg.maxV),'أقصى دوران (rpm)':Math.round(seg.maxR),
-    'وقود (L)':seg.fuel.toFixed(3),'L/100km':(seg.fuel*100/seg.km).toFixed(1),'الخزان المقدّر (L)':start===null?'':(start-used).toFixed(2),
+    'وقود (L)':seg.fuel.toFixed(3),'الثمن (دج)':(seg.fuel*price).toFixed(1),'L/100km':(seg.fuel*100/seg.km).toFixed(1),'الخزان المقدّر (L)':start===null?'':(start-used).toFixed(2),
     'المسافة الإجمالية (km)':odoBase===null?'':(odoBase+dist).toFixed(1),'حرارة الماء (°C)':V.cool??'','الجهد (V)':V.volt??'','التنبيهات':[...events].join(' / ')});
   keep(); events=new Set(); seg=newSeg(); $('save').textContent='تنزيل سجل الرحلات ('+log_.length+' km)';
 }
@@ -274,9 +275,13 @@ function motion(v){
   if(a<-3.5){trip.hardB++;harsh={key:'فرملة عنيفة',until:t+5000}}
   else if(a>3){trip.hardA++;harsh={key:'تسارع عنيف',until:t+5000}}
 }
+let price=47; try{const p=localStorage.getItem('price'); if(p!==null)price=+p}catch(e){}
+$('price').value=price;
+$('price').onchange=()=>{price=Math.max(0,+$('price').value||0); try{localStorage.setItem('price',price)}catch(e){} if($('log').textContent)summary()};
 function summary(){
   $('log').textContent=['ملخص الرحلة','المسافة: '+trip.km.toFixed(1)+' km',
     'الوقود (تقديري): '+trip.fuel.toFixed(2)+' L','الاستهلاك: '+(trip.km>.2?(trip.fuel*100/trip.km).toFixed(1):'--')+' L/100km',
+    'ثمن الوقود (تقديري): '+(trip.fuel*price).toFixed(0)+' دج','تكلفة 100 km: '+(trip.km>.2?(trip.fuel*100/trip.km*price).toFixed(0):'--')+' دج',
     'أقصى سرعة: '+Math.round(trip.maxV)+' km/h','متوسط السرعة أثناء السير: '+(trip.move?Math.round(trip.km*3600000/trip.move):'--')+' km/h',
     'زمن السير: '+Math.round(trip.move/60000)+' دقيقة','زمن الرالنتي: '+Math.round(trip.idle/60000)+' دقيقة',
     'تسارع عنيف: '+trip.hardA+'، فرملة عنيفة: '+trip.hardB].join('\n');
