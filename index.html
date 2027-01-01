@@ -26,7 +26,7 @@ body{margin:0 auto;max-width:460px;padding:10px;background:var(--bg);color:var(-
 button{font:inherit;width:100%;min-height:48px;border:0;border-radius:14px;background:var(--track);color:var(--fg);font-weight:700}
 #lims button{padding:0;font-size:1.8rem;font-weight:800;min-height:62px}
 #lims .on{background:var(--accent);color:#04120f}
-#theme{margin-top:8px}
+#theme,#fix{margin-top:8px}
 #go{background:var(--accent);color:#04120f;font-size:1.2rem;min-height:58px}
 .btns{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
 button:disabled{opacity:.45}
@@ -58,6 +58,7 @@ pre{color:var(--fg);font:14px/1.7 system-ui;white-space:pre-wrap;direction:rtl}
 <p id="st">شغّل المحرك ثم اضغط اتصال</p>
 <div class="btns"><button id="save">تنزيل سجل الرحلات</button><button id="sum">ملخص الرحلة</button></div>
 <button id="theme"></button>
+<button id="fix">ضبط عدّاد المسافة</button>
 <label style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:8px">سعر اللتر (دج)<input id="price" type="number" inputmode="decimal" step="0.1" min="0" style="width:120px;font:inherit;font-weight:700;background:var(--track);color:var(--fg);border:0;border-radius:12px;padding:10px;direction:ltr"></label>
 <pre id="log"></pre>
 <details><summary>كل البيانات</summary><table id="t"></table></details>
@@ -241,25 +242,25 @@ const newSeg=()=>({km:0,fuel:0,ms:0,maxV:0,maxR:0,d:dist,u:used,t:Date.now()});
 function record(){
   if(!recording)return;
   if(!seg){seg=newSeg(); if(partial){const {km,fuel,ms,maxV,maxR}=partial; Object.assign(seg,{km,fuel,ms,maxV,maxR}); partial=null}}
-  if(Date.now()-lastRec>5000){lastRec=Date.now(); try{localStorage.setItem('seg',JSON.stringify(seg))}catch(e){}}
+  if(Date.now()-lastRec>5000){lastRec=Date.now(); try{localStorage.setItem('seg',JSON.stringify(seg)); if(odoBase!==null)localStorage.setItem('odo',odoBase+dist)}catch(e){}}
   const now=Date.now(), dd=Math.max(0,dist-seg.d);
   seg.km+=dd; seg.fuel+=Math.max(0,used-seg.u); seg.ms+=now-seg.t; seg.d=dist; seg.u=used; seg.t=now;
   seg.maxV=Math.max(seg.maxV,V['0D']||0); seg.maxR=Math.max(seg.maxR,V.r5||0);
   if(seg.km<1)return;
-  log_.push({time:new Date().toLocaleString('sv'),'كيلومتر':log_.length+1,'المدة (s)':Math.round(seg.ms/1000),
+  log_.push({time:new Date().toLocaleString('sv'),'كيلومتر':odoBase===null?'':Math.round(odoBase+dist),'المسافة (km)':+seg.km.toFixed(2),'المدة (s)':Math.round(seg.ms/1000),
     'متوسط السرعة (km/h)':(seg.km*3600000/seg.ms).toFixed(1),'أقصى سرعة (km/h)':Math.round(seg.maxV),'أقصى دوران (rpm)':Math.round(seg.maxR),
     'وقود (L)':seg.fuel.toFixed(3),'الثمن (دج)':(seg.fuel*price).toFixed(1),'L/100km':(seg.fuel*100/seg.km).toFixed(1),'الخزان المقدّر (L)':start===null?'':(start-used).toFixed(2),
     'المسافة الإجمالية (km)':odoBase===null?'':(odoBase+dist).toFixed(1),'حرارة الماء (°C)':V.cool??'','الجهد (V)':V.volt??'','التنبيهات':[...events].join(' / ')});
-  keep(); events=new Set(); seg=newSeg(); $('save').textContent='تنزيل سجل الرحلات ('+log_.length+' km)';
+  keep(); events=new Set(); seg=newSeg(); showKm();
 }
 // driving alerts
 let limit=0,lowVolt=0; const last_={};
 try{limit=+localStorage.getItem('limit')||0}catch(e){}
 let custom=70; try{custom=+localStorage.getItem('custom')||70}catch(e){}
 function drawLimits(){
-  $('lims').innerHTML=[0,60,80,90,100,120].map(x=>'<button data-v="'+x+'" class="'+(x===limit?'on':'')+'">'+(x||'بدون')+'</button>').join('')
-    +'<button data-d="5">＋5</button><button data-v="'+custom+'" class="'+(limit===custom?'on':'')+'">'+custom+' ✎</button><button data-d="-5">−5</button>';
+  $('lims').innerHTML='<button data-d="5">＋5</button><button data-v="'+(limit?0:custom)+'" class="'+(limit?'on':'')+'">'+(limit?custom:custom+' (متوقف)')+'</button><button data-d="-5">−5</button>';
 }
+if(limit)custom=limit;
 drawLimits();
 $('lims').onclick=e=>{let v=e.target.dataset.v; const d=e.target.dataset.d;
   if(d){custom=Math.min(200,Math.max(20,custom+ +d)); v=custom; try{localStorage.setItem('custom',custom)}catch(x){}}
@@ -284,6 +285,7 @@ function summary(){
     'ثمن الوقود (تقديري): '+(trip.fuel*price).toFixed(0)+' دج','تكلفة 100 km: '+(trip.km>.2?(trip.fuel*100/trip.km*price).toFixed(0):'--')+' دج',
     'أقصى سرعة: '+Math.round(trip.maxV)+' km/h','متوسط السرعة أثناء السير: '+(trip.move?Math.round(trip.km*3600000/trip.move):'--')+' km/h',
     'زمن السير: '+Math.round(trip.move/60000)+' دقيقة','زمن الرالنتي: '+Math.round(trip.idle/60000)+' دقيقة',
+    'سجل كل الرحلات: '+Math.round(sumKm(log_))+' km، منها غير مسجلة: '+Math.round(sumKm(log_.filter(r=>r['ملاحظة'])) )+' km',
     'تسارع عنيف: '+trip.hardA+'، فرملة عنيفة: '+trip.hardB].join('\n');
   $('log').scrollIntoView();
 }
@@ -326,10 +328,18 @@ $('save').onclick=save;
 let K=1,cal=null,odoC=null,ticks=0,odoEst=0;
 try{K=+localStorage.getItem('k')||1;cal=JSON.parse(localStorage.getItem('cal'));odoEst=+localStorage.getItem('odo')||0}catch(e){}
 function store(){try{localStorage.setItem('cal',JSON.stringify(cal));localStorage.setItem('k',K);if(odoBase!==null)localStorage.setItem('odo',odoBase+dist)}catch(e){}}
+function addGap(km){
+  if(km<1)return;
+  log_.push({time:new Date().toLocaleString('sv'),'كيلومتر':'','المسافة (km)':Math.round(km),'ملاحظة':'غير مسجلة (من عدّاد السيارة، تقريبي)'});
+  keep(); showKm();
+}
+const sumKm=list=>list.reduce((a,r)=>a+(+r['المسافة (km)']||1),0);
+function showKm(){$('save').textContent='تنزيل سجل الرحلات ('+Math.round(sumKm(log_))+' km)'}
 function calibrate(){
   if(odoBase!==null)odoEst=odoBase+dist;
-  dist=0; used=0; start=tank;
+  dist=0; pd=0; used=0; pu=0; start=tank;
   if(odoC!==null)odoBase=(odoEst>=odoC&&odoEst<odoC+10)?odoEst:odoC;
+  if(odoEst&&odoBase!==null){addGap(odoBase-odoEst); odoEst=odoBase; try{localStorage.setItem('odo',odoBase)}catch(e){}}
   if(tank===null||odoC===null)return;
   if(!cal||tank>cal.L+2)cal={L:tank,odo:odoC,raw:0,km:0}; // first run or refuel
   else{
@@ -515,7 +525,13 @@ $('go').onclick=()=>connect(true);
 document.addEventListener('pointerdown',()=>{try{audio=audio||new AudioContext(); audio.resume(); keepAwake()}catch(e){}});
 try{audio=new AudioContext(); audio.resume().then(keepAwake).catch(()=>{})}catch(e){}
 if(navigator.serial)setTimeout(connect,700);
-if(log_.length)$('save').textContent='تنزيل سجل الرحلات ('+log_.length+' km)';
+if(log_.length)showKm();
+$('fix').onclick=()=>{
+  const v=+prompt('اكتب عدّاد المسافة الظاهر في السيارة (km)'); if(!(v>1000&&v<2000000))return;
+  if(odoBase!==null){addGap(v-(odoBase+dist)); odoBase=v-dist} else odoEst=v;
+  try{localStorage.setItem('odo',v)}catch(e){}
+  $('st').textContent='تم ضبط العدّاد على '+v+' km';
+};
 
 
 // offline copy: the app opens without the local server after the first visit
