@@ -249,7 +249,7 @@ function record(){
   if(seg.km<1)return;
   log_.push({time:new Date().toLocaleString('sv'),'كيلومتر':odoBase===null?'':Math.round(odoBase+dist),'المسافة (km)':+seg.km.toFixed(2),'المدة (s)':Math.round(seg.ms/1000),
     'متوسط السرعة (km/h)':(seg.km*3600000/seg.ms).toFixed(1),'أقصى سرعة (km/h)':Math.round(seg.maxV),'أقصى دوران (rpm)':Math.round(seg.maxR),
-    'وقود (L)':seg.fuel.toFixed(3),'الثمن (دج)':(seg.fuel*price).toFixed(1),'L/100km':(seg.fuel*100/seg.km).toFixed(1),'الخزان المقدّر (L)':start===null?'':(start-used).toFixed(2),
+    'وقود (L)':seg.fuel.toFixed(3),'الثمن (دج)':(seg.fuel*price).toFixed(1),'L/100km':(seg.fuel*100/seg.km).toFixed(1),'حساس الخزان الحقيقي (L)':tank===null?'':tank,'قُرئ الحساس عند (km)':tankKm,'الخزان المقدّر (L)':start===null?'':(start-used).toFixed(2),
     'المسافة الإجمالية (km)':odoBase===null?'':(odoBase+dist).toFixed(1),'حرارة الماء (°C)':V.cool??'','الجهد (V)':V.volt??'','التنبيهات':[...events].join(' / ')});
   keep(); events=new Set(); seg=newSeg(); showKm();
 }
@@ -335,21 +335,22 @@ function addGap(km){
 }
 const sumKm=list=>list.reduce((a,r)=>a+(+r['المسافة (km)']||1),0);
 function showKm(){$('save').textContent='تنزيل سجل الرحلات ('+Math.round(sumKm(log_))+' km)'}
+let tankKm='',lastTank=0,stopT=0;
+async function readTank(){
+  $('st').textContent='السيارة متوقفة: قراءة حساس الخزان';
+  await cmd('ATZ',4000); for(const c of ['ATE0','ATL0','ATSP6','ATAT1'])await cmd(c); head='';
+  await target('714','77E');
+  const f=data(await cmd('222206',3000),'622206');
+  if(f){tank=f[0]; tankKm=odoBase===null?'':Math.round(odoBase+dist); row('حساس الخزان (العدّاد)',tank,'L')}
+  await kline(); last=0;
+}
 function calibrate(){
   if(odoBase!==null)odoEst=odoBase+dist;
   dist=0; pd=0; used=0; pu=0; start=tank;
   if(odoC!==null)odoBase=(odoEst>=odoC&&odoEst<odoC+10)?odoEst:odoC;
   if(odoEst&&odoBase!==null){addGap(odoBase-odoEst); odoEst=odoBase; try{localStorage.setItem('odo',odoBase)}catch(e){}}
-  if(tank===null||odoC===null)return;
-  if(!cal||tank>cal.L+2)cal={L:tank,odo:odoC,raw:0,km:0}; // first run or refuel
-  else{
-    const drop=cal.L-tank, km=odoC-cal.odo;
-    if(drop>=8&&km>=100&&cal.km>=20&&cal.raw>0){
-      K=Math.min(1.5,Math.max(.6,(drop/km)/(cal.raw/cal.km)));
-      row('الاستهلاك الحقيقي (حساس ÷ عدّاد)',(drop*100/km).toFixed(1),'L/100km');
-    }
-  }
-  row('معامل التصحيح التلقائي',K.toFixed(2)); store();
+  tankKm=odoBase===null?'':Math.round(odoBase);
+  K=1; cal=null; try{localStorage.removeItem('cal'); localStorage.removeItem('k')}catch(e){} // automatic correction off: the float does not drop near full
 }
 // gear estimate from km/h per 1000 rpm (approximate 5-speed values, refined while driving)
 let ratio=[7.6,13.8,20.8,28,35.5],gear=0,cand=0,since=0,beeped=0,audio=null;
@@ -499,7 +500,7 @@ async function connect(byUser){
     await cluster(); ext=[];
     for(const x of DEFS.filter(x=>x.e==='C'))if(await uds(x))ext.push(x);
     if(V.amb!=null)V['0F']=V.amb;
-    calibrate();
+    calibrate(); lastTank=Date.now();
     await kline();
     const found=[];
     for(let g=1;g<=30&&alive;g++){$('st').textContent='فحص مجموعة القياس '+g+'/30';if(await group(g,true))found.push(g)}
@@ -512,7 +513,9 @@ async function connect(byUser){
       if(n%10===0&&found.includes(4))await group(4);
       $('st').textContent=ok?'متصل بالمحرك (خط K)، '+found.length+' مجموعة':'إعادة الاتصال بالمحرك';
       if(!ok)await kline();
-      fuel(); shift(); alerts(); gauge('temp',V.cool); record();
+      fuel(); shift();
+      stopT=V['0D']===0?(stopT||Date.now()):0;
+      if(stopT&&Date.now()-stopT>5000&&Date.now()-lastTank>180000){await readTank(); lastTank=Date.now(); stopT=0} alerts(); gauge('temp',V.cool); record();
     }
     throw new Error('انقطع الاتصال');
   }catch(e){$('st').textContent='خطأ: '+e.message}
